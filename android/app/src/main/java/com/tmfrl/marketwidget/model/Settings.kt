@@ -47,6 +47,8 @@ data class WidgetSettings(
     // v1.10 합성 지표(두 지표의 사칙연산 타일). composites는 사용자가 만든 것, composites_removed는 지운 기본 합성 지표 id다.
     val composites: List<Composite> = emptyList(),
     val composites_removed: List<String> = emptyList(),
+    // v1.11 가격 알림
+    val alerts: List<PriceAlert> = emptyList(),
 )
 
 /** 차트 보조 표시 체크박스 키(v1.7). 위젯 액션 인자로 쓴다. */

@@ -64,6 +64,18 @@ import com.tmfrl.marketwidget.model.compositesOf
 import com.tmfrl.marketwidget.model.makeComposite
 import com.tmfrl.marketwidget.model.opSymbol
 import com.tmfrl.marketwidget.model.removeComposite
+import com.tmfrl.marketwidget.model.ALERT_ABOVE
+import com.tmfrl.marketwidget.model.ALERT_KINDS
+import com.tmfrl.marketwidget.model.MAX_ALERTS
+import com.tmfrl.marketwidget.model.addAlert
+import com.tmfrl.marketwidget.model.alertKindLabel
+import com.tmfrl.marketwidget.model.alertText
+import com.tmfrl.marketwidget.model.removeAlert
+import com.tmfrl.marketwidget.model.setAlertEnabled
+import com.tmfrl.marketwidget.work.AlertNotifier
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.Box
@@ -215,6 +227,34 @@ private class SettingsModel(
     }
 
     fun deleteComposite(c: Composite) = change { removeComposite(it, c.id) }
+
+    // 가격 알림(v1.11). 대상은 위젯의 모든 지표(합성 지표 포함)다.
+    var alertQuote by mutableStateOf("GSPC")
+    var alertKind by mutableStateOf(ALERT_ABOVE)
+    var alertValue by mutableStateOf("")
+    var canNotify by mutableStateOf(AlertNotifier.canNotify(context))
+    val alertSources: List<String> get() = ids
+
+    fun createAlert() {
+        val value = alertValue.replace(",", "").trim().toDoubleOrNull()
+        when {
+            value == null || value <= 0 -> showMessage("0보다 큰 숫자를 넣으세요")
+            settings.alerts.size >= MAX_ALERTS -> showMessage("알림은 최대 ${MAX_ALERTS}개입니다")
+            else -> {
+                // 알림이 바로 확인되도록 받기도 시작한다
+                change(fetch = true) { addAlert(it, alertQuote, alertKind, value) }
+                alertValue = ""
+            }
+        }
+    }
+
+    fun deleteAlert(id: String) = change { removeAlert(it, id) }
+
+    fun enableAlert(id: String, on: Boolean) = change(fetch = on) { setAlertEnabled(it, id, on) }
+
+    fun refreshPermission() {
+        canNotify = AlertNotifier.canNotify(context)
+    }
 
     fun restoreComposite(c: Composite) = change { addComposite(it, c) }
 
@@ -447,6 +487,7 @@ fun SettingsScreen(lifecycle: Lifecycle, onAddWidget: () -> Unit) {
                             optionItems(model)
                             indicatorItems(model)
                             compositeItems(model)
+                            alertItems(model)
                         }
                         LazyColumn(modifier = Modifier.weight(1f)) {
                             searchItems(model)
@@ -459,6 +500,7 @@ fun SettingsScreen(lifecycle: Lifecycle, onAddWidget: () -> Unit) {
                         optionItems(model)
                         indicatorItems(model)
                         compositeItems(model)
+                        alertItems(model)
                         item { Spacer(Modifier.height(24.dp)) }
                         searchItems(model)
                         item { Spacer(Modifier.height(24.dp)) }
@@ -732,6 +774,64 @@ private fun LazyListScope.compositeItems(model: SettingsModel) {
         Spacer(Modifier.height(8.dp))
         HorizontalDivider(color = TILE)
     }
+}
+
+/**
+ * 가격 알림(v1.11). 지표·조건·값을 고르면 조건을 처음 넘을 때 알림이 온다. 가격 조건은 큰 차트에 점선으로 보인다.
+ */
+private fun LazyListScope.alertItems(model: SettingsModel) {
+    item(key = "alert-header") {
+        Spacer(Modifier.height(16.dp))
+        Text("가격 알림", color = TEXT, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "조건을 처음 넘을 때 한 번 알립니다. 화면이 꺼져 있으면 최대 30분 늦을 수 있습니다.",
+            color = SUBTLE,
+            fontSize = 12.sp,
+        )
+        if (!model.canNotify) PermissionButton(model)
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Picker(model.nameOf(model.alertQuote), model.alertSources.map { it to model.nameOf(it) }) { model.alertQuote = it }
+            Spacer(Modifier.width(4.dp))
+            Picker(alertKindLabel(model.alertKind), ALERT_KINDS.map { it to alertKindLabel(it) }) { model.alertKind = it }
+            Spacer(Modifier.width(4.dp))
+            OutlinedTextField(
+                value = model.alertValue,
+                onValueChange = { model.alertValue = it },
+                placeholder = { Text(if (model.alertKind == ALERT_ABOVE || model.alertKind == "below") "가격" else "%") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(4.dp))
+            Button(onClick = { model.createAlert() }) { Text("추가") }
+        }
+    }
+    items(model.settings.alerts, key = { "alert-${it.id}" }) { alert ->
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Text(
+                alertText(alert, model.nameOf(alert.quoteId)),
+                color = if (alert.enabled) TEXT else SUBTLE,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { model.deleteAlert(alert.id) }) { Text("삭제") }
+            Switch(checked = alert.enabled, onCheckedChange = { model.enableAlert(alert.id, it) })
+        }
+        HorizontalDivider(color = TILE)
+    }
+}
+
+/** 안드로이드 13+ 알림 허용 요청 버튼. */
+@Composable
+private fun PermissionButton(model: SettingsModel) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { model.refreshPermission() }
+    OutlinedButton(
+        onClick = { launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS) },
+        modifier = Modifier.padding(top = 4.dp),
+    ) { Text("알림 허용하기") }
 }
 
 /** 누르면 고를 수 있는 목록이 펼쳐지는 버튼. */

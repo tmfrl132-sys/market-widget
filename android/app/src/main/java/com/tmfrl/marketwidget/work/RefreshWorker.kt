@@ -37,6 +37,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             launch { quietly { EarningsRepository.forContext(context).refresh(SettingsStore.forContext(context).read()) } }
         }
         redrawAllWidgets(context)
+        // 가격 알림(v1.11): 새로 받은 값으로 조건을 확인한다
+        quietly { AlertNotifier.check(context) }
         return Result.success()
     }
 

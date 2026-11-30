@@ -46,6 +46,7 @@ import com.tmfrl.marketwidget.model.yPosition
  * histogram은 0에서 위아래로 세우는 막대(MACD 히스토그램, 거래량)이고 histogramColors(막대마다)로 칠한다. 세로축에 0과 함께 들어간다.
  * hideLine이면 선·영역·끝 점을 그리지 않는다(거래량 막대만).
  * vlines는 세로 점선(가로 위치 0~1과 위쪽 문구, v1.8 지표 발표 시각)이고 vlineColor로 그린다.
+ * levels는 가로 점선(값과 왼쪽 문구, v1.11 가격 알림)이고 vlineColor로 그린다. 세로축 범위 밖이면 그리지 않는다(축을 넓히지 않는다).
  */
 fun renderLine(
     values: List<Double>,
@@ -87,6 +88,7 @@ fun renderLine(
     hideLine: Boolean = false,
     vlines: List<Pair<Float, String>> = emptyList(),
     vlineColor: Int = 0,
+    levels: List<Pair<Double, String>> = emptyList(),
 ): Bitmap {
     val w = widthPx.coerceAtLeast(2)
     val h = heightPx.coerceAtLeast(2)
@@ -180,6 +182,11 @@ fun renderLine(
     }
     if (axis != null && baseline != null) drawBaseline(canvas, baseline, axis, text, plotW, plotH, pad, strokePx)
     if (axis != null) guides.forEach { drawBaseline(canvas, it, axis, text, plotW, plotH, pad, strokePx) }
+    if (detailed && axis != null) {
+        levels.filter { (v, _) -> v >= axis.min && v <= axis.max }.forEach { (v, label) ->
+            drawLevel(canvas, v, label, axis, vlineColor, text, backgroundColor, plotW, plotH, pad, strokePx)
+        }
+    }
     // 볼린저 밴드 같은 겹친 선은 주 선 아래에 가늘게 그린다
     if (axis != null) {
         overlays.filter { it.first.size == values.size }.forEach { (overlay, color) ->
@@ -259,6 +266,27 @@ private fun drawVlines(
         canvas.drawRect(left - size * 0.15f, 0f, left + width + size * 0.15f, size * 1.2f, Paint().apply { this.color = backgroundColor })
         canvas.drawText(name, left, size, label)
     }
+}
+
+/** 가로 점선과 왼쪽 위 문구(가격 알림 선). */
+private fun drawLevel(
+    canvas: Canvas, value: Double, label: String, axis: YAxis, color: Int, text: Paint, backgroundColor: Int,
+    plotW: Float, plotH: Float, pad: Float, strokePx: Float,
+) {
+    val y = yPosition(value, axis.min, axis.max, plotH, pad)
+    val dash = strokePx * 3
+    canvas.drawLine(0f, y, plotW, y, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        this.color = color
+        strokeWidth = (strokePx * 0.6f).coerceAtLeast(1f)
+        pathEffect = DashPathEffect(floatArrayOf(dash, dash), 0f)
+    })
+    val size = text.textSize
+    val paint = Paint(text).apply { this.color = color }
+    val width = paint.measureText(label)
+    val top = (y - size * 1.2f).coerceAtLeast(0f)
+    canvas.drawRect(pad, top, pad + width + size * 0.3f, top + size * 1.2f, Paint().apply { this.color = backgroundColor })
+    canvas.drawText(label, pad + size * 0.15f, top + size, paint)
 }
 
 /** 0에서 세우는 막대. 폭은 점 간격의 60%(최소 1px), NaN 막대는 건너뛴다. 색이 모자라면 마지막 색을 쓴다. */

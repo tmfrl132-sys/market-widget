@@ -125,6 +125,7 @@ import com.tmfrl.marketwidget.model.yearRange
 import com.tmfrl.marketwidget.model.Event
 import com.tmfrl.marketwidget.model.eventMarks
 import com.tmfrl.marketwidget.model.earningsEvents
+import com.tmfrl.marketwidget.model.alertLevels
 import com.tmfrl.marketwidget.model.earningsTickers
 import com.tmfrl.marketwidget.data.EarningsRepository
 import com.tmfrl.marketwidget.model.SEOUL
@@ -999,6 +1000,8 @@ private fun ChartPanel(
         // 장마감 지점: 세로 점선 대신 선 위 점과 "장마감 7,417"(v1.3). 창 밖이면 없다.
         marks = listOfNotNull(combined?.let(::combinedCloseMark)),
         vlines = eventLines.map { it.position to it.label },
+        // 가격 알림 선(v1.11). 로그 눈금에서는 값의 뜻이 달라 그리지 않는다
+        levels = if (logChart == null) alertLevels(options.alerts, quote.id) else emptyList(),
     )
     // 아래 칸 그림. 모두 가격 차트와 점이 1:1이고 폭·숫자 칸이 같아 시점이 맞는다.
     val lowerBitmaps = lowers.map { key ->
@@ -1291,8 +1294,10 @@ private fun detailBitmap(
     histogramColors: List<Int> = emptyList(),
     hideLine: Boolean = false,
     vlines: List<Pair<Float, String>> = emptyList(),
+    levels: List<Pair<Double, String>> = emptyList(),
 ): Bitmap {
     return renderLine(
+        levels = levels,
         vlines = vlines,
         vlineColor = COMPARE_LINE.toArgb(),
         histogram = histogram,
