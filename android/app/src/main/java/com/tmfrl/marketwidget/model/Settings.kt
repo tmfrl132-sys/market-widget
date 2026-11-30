@@ -49,6 +49,12 @@ data class WidgetSettings(
     val composites_removed: List<String> = emptyList(),
     // v1.11 가격 알림
     val alerts: List<PriceAlert> = emptyList(),
+    // v1.12 켜고 끄는 추가 정보(기본 꺼짐)와 보유 종목
+    val show_extended: Boolean = false,
+    val show_investor: Boolean = false,
+    val show_fear_greed: Boolean = false,
+    val show_holdings: Boolean = false,
+    val holdings: List<Holding> = emptyList(),
 )
 
 /** 차트 보조 표시 체크박스 키(v1.7). 위젯 액션 인자로 쓴다. */
@@ -162,7 +168,7 @@ fun orderedIds(builtInIds: List<String>, settings: WidgetSettings): List<String>
  * 위젯에 실제로 보일 지표. builtIn은 data.json의 기본 지표, custom은 추가 종목 캐시다.
  * 추가 종목이 캐시에 없으면 값이 빈 타일(Quote(id, name, null...))로 채운다.
  */
-fun visibleQuotes(allBuiltIn: List<Quote>, custom: List<Quote>, settings: WidgetSettings): List<Quote> {
+fun visibleQuotes(allBuiltIn: List<Quote>, custom: List<Quote>, settings: WidgetSettings, fearGreed: FearGreed? = null): List<Quote> {
     // 기본 지표 목록에 없는 id(옛 data.json의 IXIC, ES, NQ)는 그리지 않는다
     val builtIn = builtInQuotes(allBuiltIn)
     val cached = custom.associateBy { it.id }
@@ -172,7 +178,9 @@ fun visibleQuotes(allBuiltIn: List<Quote>, custom: List<Quote>, settings: Widget
     // 합성 지표는 재료 지표가 꺼져 있어도 계산한다
     val byId = sources + compositesOf(settings).associate { c -> c.id to compositeQuote(c, sources[c.a], sources[c.b]) }
     val hidden = settings.hidden.toSet()
-    return orderedIds(builtIn.map { it.id }, settings).filter { it !in hidden }.mapNotNull { byId[it] }
+    // v1.12 공포·탐욕은 설정에서 켜면 맨 뒤에 붙는다
+    val fng = if (settings.show_fear_greed) listOfNotNull(fearGreed?.let(::fearGreedQuote)) else emptyList()
+    return orderedIds(builtIn.map { it.id }, settings).filter { it !in hidden }.mapNotNull { byId[it] } + fng
 }
 
 /**

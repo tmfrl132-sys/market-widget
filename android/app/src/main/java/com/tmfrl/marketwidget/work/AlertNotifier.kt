@@ -36,7 +36,7 @@ object AlertNotifier {
         if (settings.alerts.none { it.enabled }) return
         val data = Repository.forContext(context).cached() ?: return
         // 꺼 둔 지표에 건 알림도 확인한다
-        val quotes = visibleQuotes(data.quotes, CustomRepository.forContext(context).cached(), settings.copy(hidden = emptyList()))
+        val quotes = visibleQuotes(data.quotes, CustomRepository.forContext(context).cached(), settings.copy(hidden = emptyList()), data.fear_greed)
             .associateBy { it.id }
         val file = File(context.filesDir, "alert_state.json")
         val state = if (file.exists()) parseAlertState(file.readText()) else emptyMap()

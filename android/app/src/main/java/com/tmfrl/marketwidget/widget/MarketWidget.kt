@@ -126,6 +126,8 @@ import com.tmfrl.marketwidget.model.Event
 import com.tmfrl.marketwidget.model.eventMarks
 import com.tmfrl.marketwidget.model.earningsEvents
 import com.tmfrl.marketwidget.model.alertLevels
+import com.tmfrl.marketwidget.model.formatInvestor
+import com.tmfrl.marketwidget.model.tileExtraLine
 import com.tmfrl.marketwidget.model.earningsTickers
 import com.tmfrl.marketwidget.data.EarningsRepository
 import com.tmfrl.marketwidget.model.SEOUL
@@ -335,7 +337,7 @@ private fun widgetData(context: Context, settings: WidgetSettings = SettingsStor
     val data = Repository.forContext(context).cached() ?: return null
     val custom = CustomRepository.forContext(context)
     return data.copy(
-        quotes = visibleQuotes(data.quotes, custom.cached(), settings),
+        quotes = visibleQuotes(data.quotes, custom.cached(), settings, data.fear_greed),
         // 실적 일정 목록(v1.9, 차트 종목과 별개)의 발표일을 경제지표 일정에 합친다
         events = data.events +
             earningsEvents(EarningsRepository.forContext(context).entries(), earningsTickers(settings), seoulToday(ZonedDateTime.now())),
@@ -589,6 +591,8 @@ private fun QuotesAndDetail(
         }
         val tileWidth = (size.width - 20.dp) / grid.perRow - 4.dp
         // 타일 줄을 한 Column에 묶는다. Glance는 Row·Column 하나에 자식을 10개까지만 그려서, 줄이 늘어도 아래 일정이 빠지지 않게 한다.
+        // 원/달러 환율(미국 주식 보유 손익을 원화로 바꿀 때)
+        val krwRate = data.quotes.firstOrNull { it.id == "KRW" }?.price
         Column(modifier = GlanceModifier.fillMaxWidth()) {
             data.quotes.chunked(grid.perRow).forEach { row ->
                 Row(modifier = GlanceModifier.fillMaxWidth()) {
@@ -597,6 +601,7 @@ private fun QuotesAndDetail(
                         QuoteTile(
                             it, it.id == selection.selected, showSpark = large, tileWidth, sparkMaxPixels(data.quotes.size), state,
                             GlanceModifier.defaultWeight(),
+                            extraLine = tileExtraLine(it, options, krwRate),
                         )
                     }
                     // 마지막 줄의 빈 칸도 같은 너비로 채워 세로 열을 맞춘다
@@ -706,6 +711,7 @@ private fun EventLine(text: EventLineText, tappable: Boolean) {
 private fun QuoteTile(
     quote: Quote, selected: Boolean, showSpark: Boolean, tileWidth: Dp, sparkPixels: Int, state: MarketState?,
     modifier: GlanceModifier,
+    extraLine: String? = null,
 ) {
     val alpha = if (quote.stale) 0.5f else 1f
     val tileColor = if (selected) TILE_SELECTED else TILE
@@ -765,11 +771,16 @@ private fun QuoteTile(
                 if (afterClose != null) {
                     Text(formatCloseSummary(afterClose), style = style(SUBTLE.copy(alpha = alpha), 9), maxLines = 1)
                 }
+                // v1.12 프리·애프터마켓, 보유 손익(설정에서 켠 것만)
+                if (extraLine != null) {
+                    Text(extraLine, style = style(SUBTLE.copy(alpha = alpha), 9), maxLines = 1)
+                }
                 if (showSpark) {
                     val density = LocalContext.current.resources.displayMetrics.density
-                    // 종가 줄이 들어가면 그 높이만큼 작은 차트를 줄여 타일 높이를 다른 타일과 같게 둔다
-                    val sparkHeight = if (afterClose != null) 8.dp else 18.dp
-                    Spacer(GlanceModifier.height(if (afterClose != null) 2.dp else 4.dp))
+                    // 종가 줄이나 추가 줄이 들어가면 그 높이만큼 작은 차트를 줄여 타일 높이를 다른 타일과 같게 둔다
+                    val oneMore = afterClose != null || extraLine != null
+                    val sparkHeight = if (afterClose != null && extraLine != null) 2.dp else if (oneMore) 8.dp else 18.dp
+                    Spacer(GlanceModifier.height(if (oneMore) 2.dp else 4.dp))
                     // 큰 오늘 차트처럼 장 시작~끝 중 받은 시각까지만 그린다. 장 시간을 믿을 수 없으면 가로 전체로 늘린다.
                     // 아직 점이 모자라면 타일 높이만 맞춘다.
                     if (quote.intraday.size >= 2) {
@@ -886,6 +897,7 @@ private fun ChartPanel(
     }
     val eventLines = window?.let { (_, start, end) -> eventMarks(events, start, end) }.orEmpty()
     val impact = window?.let { (times, _, _) -> latestEventImpact(eventLines, times, values) }
+    val investorText = if (options.show_investor) quote.investor?.let(::formatInvestor) else null
     // 체크박스(v1.7.1): 차트 오른쪽에 세로로 놓는다. 가격 차트에 겹치는 것(캔들·이평·볼린저·MDD) 다음 아래 칸(거래량·RSI·MACD·HV) 순서다.
     val optionItems = listOfNotNull(
         if (candlesAvailable) Triple(OPTION_CANDLES, "캔들", options.show_candles) else null,
@@ -901,12 +913,12 @@ private fun ChartPanel(
     val imagesHeight = maxOf(
         40.dp,
         height - (if (drawdown != null) 100.dp else 84.dp) - (if (maLines != null) LEGEND_HEIGHT else 0.dp) -
-            (if (impact != null) 16.dp else 0.dp),
+            (if (impact != null) 16.dp else 0.dp) - (if (investorText != null) 16.dp else 0.dp),
     )
     // 차트 높이에 들어가는 만큼 한 열에 넣고, 넘치면 열을 하나 더 둔다(좁은 위젯)
     // 체크박스 열 높이 = 그림 + 이평 범례 + 낙폭 줄(16dp)
     val optionsHeight = imagesHeight + (if (maLines != null) LEGEND_HEIGHT else 0.dp) + (if (drawdown != null) 16.dp else 0.dp) +
-        (if (impact != null) 16.dp else 0.dp)
+        (if (impact != null) 16.dp else 0.dp) + (if (investorText != null) 16.dp else 0.dp)
     val perColumn = maxOf(1, (optionsHeight / OPTION_ITEM_HEIGHT).toInt())
     val optionColumns = optionItems.chunked(perColumn)
     val chartWidth = width - OPTION_COLUMN_WIDTH * optionColumns.size
@@ -1119,6 +1131,10 @@ private fun ChartPanel(
             // 자식은 낙폭 줄, 이평 범례, 가격 차트, 아래 칸 최대 5개로 8개 이하다.
             // v1.7.2: 낙폭 줄을 그림 열 안에 둬서 MDD를 켜고 꺼도 오른쪽 체크박스 위치가 바뀌지 않는다.
             Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
+                // v1.12 코스피·코스닥 투자자별 순매수(억원), 설정에서 켜면
+                if (investorText != null) {
+                    Text(investorText, style = style(TEXT, 11, bold = true), maxLines = 1)
+                }
                 if (impact != null) {
                     // 예: "CPI 22:30 이후 ▼0.85% · 최저 ▼1.20%". 발표 직전 가격 대비다.
                     Text(

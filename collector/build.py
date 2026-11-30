@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from collector import events, quotes
+from collector import events, extras, quotes
 from collector.config import HTTP_TIMEOUT
 
 SEOUL = ZoneInfo("Asia/Seoul")
@@ -39,14 +39,26 @@ def default_events(today) -> list[dict]:
 
 
 def build_data(now: datetime, prev: dict | None,
-               fetch_quotes=quotes.fetch_quotes, fetch_events=default_events) -> dict:
+               fetch_quotes=quotes.fetch_quotes, fetch_events=default_events,
+               fetch_fear_greed=extras.fetch_fear_greed, fetch_investors=extras.fetch_investors) -> dict:
     now = now.astimezone(SEOUL)
     prev_quotes = {q["id"]: q for q in (prev or {}).get("quotes", [])}
-    return {
+    items = fetch_quotes(prev_quotes)
+    # v1.12 코스피·코스닥 투자자별 순매수(억원)
+    investors = fetch_investors(prev_quotes)
+    for q in items:
+        if q["id"] in investors:
+            q["investor"] = investors[q["id"]]
+    data = {
         "updated_at": now.isoformat(timespec="seconds"),
-        "quotes": fetch_quotes(prev_quotes),
+        "quotes": items,
         "events": fetch_events(now.date()),
     }
+    # v1.12 CNN 공포·탐욕 지수. 없으면 키를 넣지 않는다(옛 앱은 모르는 키를 무시한다)
+    fear_greed = fetch_fear_greed((prev or {}).get("fear_greed"))
+    if fear_greed is not None:
+        data["fear_greed"] = fear_greed
+    return data
 
 
 def load_previous() -> dict | None:

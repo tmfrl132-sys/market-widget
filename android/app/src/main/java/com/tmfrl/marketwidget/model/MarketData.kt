@@ -53,6 +53,8 @@ data class Quote(
     val mdd_recovery_date: String? = null, // 바닥 뒤 처음 고점 이상이 된 날짜. 미회복이면 null
     val week: List<Double> = emptyList(), // 최근 7일 30분봉 종가. 기기가 직접 받는다
     val week_times: List<Long> = emptyList(), // week와 1:1, 초 단위 epoch. 기기가 직접 받는다
+    val investor: InvestorFlow? = null, // 투자자별 순매수(v1.12, 코스피·코스닥). 수집기가 보낸다
+    val extended: ExtendedPrice? = null, // 프리·애프터마켓(v1.12, 미국 개별 추가 종목). 기기가 받는다
     val combined: CombinedChart? = null, // 현물·선물 합친 24시간 차트(S&P500·나스닥100). 기기가 갱신 때 계산한다. 수집기는 보내지 않는다
 
     val stale: Boolean = false,
@@ -67,7 +69,12 @@ data class Event(
 )
 
 @Serializable
-data class MarketData(val updated_at: String, val quotes: List<Quote>, val events: List<Event>)
+data class MarketData(
+    val updated_at: String,
+    val quotes: List<Quote>,
+    val events: List<Event>,
+    val fear_greed: FearGreed? = null, // v1.12 CNN 공포·탐욕. 수집기가 보낸다
+)
 
 private val json = Json { ignoreUnknownKeys = true }
 

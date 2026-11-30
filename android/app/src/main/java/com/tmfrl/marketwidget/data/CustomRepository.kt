@@ -5,6 +5,8 @@ import com.tmfrl.marketwidget.model.CustomCache
 import com.tmfrl.marketwidget.model.CustomEntry
 import com.tmfrl.marketwidget.model.CustomTicker
 import com.tmfrl.marketwidget.model.IntradaySeries
+import com.tmfrl.marketwidget.model.isUsEquity
+import com.tmfrl.marketwidget.model.parseExtended
 import com.tmfrl.marketwidget.model.LiveQuote
 import com.tmfrl.marketwidget.model.MaxFields
 import com.tmfrl.marketwidget.model.Quote
@@ -42,6 +44,9 @@ import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 import java.time.ZonedDateTime
+
+/** 프리·애프터마켓을 포함한 오늘 5분봉(v1.12). */
+private const val EXTENDED_URL = "https://query1.finance.yahoo.com/v8/finance/chart/%s?range=1d&interval=5m&includePrePost=true"
 
 private const val YAHOO_1Y_URL = "https://query1.finance.yahoo.com/v8/finance/chart/%s?range=1y&interval=1d"
 private const val YAHOO_5Y_URL = "https://query1.finance.yahoo.com/v8/finance/chart/%s?range=5y&interval=1wk"
@@ -90,7 +95,7 @@ class CustomRepository(
                         if (ticker.id in hidden) {
                             old[ticker.id]
                         } else {
-                            permits.withPermit { fetchTicker(ticker, old[ticker.id], now, settings.nxt_hours) }
+                            permits.withPermit { fetchTicker(ticker, old[ticker.id], now, settings.nxt_hours, settings.show_extended) }
                         }
                     }
                 }.awaitAll().filterNotNull()
@@ -100,7 +105,9 @@ class CustomRepository(
     }
 
     /** nxt가 true면 한국 개별 종목에 넥스트레이드(NXT) 프리·애프터마켓을 넣는다(설정 "국내주식 NXT 시간 포함"). */
-    private fun fetchTicker(ticker: CustomTicker, previous: CustomEntry?, now: ZonedDateTime, nxt: Boolean = false): CustomEntry {
+    private fun fetchTicker(
+        ticker: CustomTicker, previous: CustomEntry?, now: ZonedDateTime, nxt: Boolean = false, extended: Boolean = false,
+    ): CustomEntry {
         val nowMillis = now.toInstant().toEpochMilli()
         val updatedAt = now.toOffsetDateTime().toString()
         return try {
@@ -130,7 +137,9 @@ class CustomRepository(
             }
             CustomEntry(
                 id = ticker.id,
-                quote = assembleCustomQuote(ticker, previous?.quote, withWeek, daily, weekly, max, marketTz, updatedAt),
+                quote = assembleCustomQuote(ticker, previous?.quote, withWeek, daily, weekly, max, marketTz, updatedAt)
+                    // v1.12 미국 개별주 프리·애프터마켓(설정에서 켰을 때만). 정규장이거나 못 받으면 비운다.
+                    .copy(extended = if (extended && isUsEquity(ticker)) orElse(null) { parseExtended(get(EXTENDED_URL.format(encoded))) } else null),
                 history_at = if (daily != null && weekly != null) nowMillis else previous?.history_at,
                 max_at = if (max != null) nowMillis else previous?.max_at,
                 last_ok_at = nowMillis,

@@ -72,6 +72,8 @@ import com.tmfrl.marketwidget.model.alertKindLabel
 import com.tmfrl.marketwidget.model.alertText
 import com.tmfrl.marketwidget.model.removeAlert
 import com.tmfrl.marketwidget.model.setAlertEnabled
+import com.tmfrl.marketwidget.model.isKoreanSymbol
+import com.tmfrl.marketwidget.model.setHolding
 import com.tmfrl.marketwidget.work.AlertNotifier
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -373,6 +375,32 @@ private class SettingsModel(
     /** 국내 개별 종목 NXT 시간 포함. 시세와 오늘 차트가 바뀌므로 바로 다시 받는다. */
     fun setNxtHours(on: Boolean) = change(fetch = true) { it.copy(nxt_hours = on) }
 
+    // v1.12 켜고 끄는 추가 정보. 프리·애프터는 기기가 받으므로 켜면 바로 받는다.
+    fun setExtended(on: Boolean) = change(fetch = on) { it.copy(show_extended = on) }
+    fun setInvestor(on: Boolean) = change { it.copy(show_investor = on) }
+    fun setFearGreed(on: Boolean) = change { it.copy(show_fear_greed = on) }
+    fun setHoldings(on: Boolean) = change { it.copy(show_holdings = on) }
+
+    // 보유 입력 창
+    var holdingTicker by mutableStateOf<CustomTicker?>(null)
+    var holdingQuantity by mutableStateOf("")
+    var holdingAverage by mutableStateOf("")
+
+    fun openHolding(ticker: CustomTicker) {
+        val current = settings.holdings.firstOrNull { it.id == ticker.id }
+        holdingTicker = ticker
+        holdingQuantity = current?.quantity?.let(::plainNumber).orEmpty()
+        holdingAverage = current?.average?.let(::plainNumber).orEmpty()
+    }
+
+    fun saveHolding() {
+        val ticker = holdingTicker ?: return
+        val quantity = holdingQuantity.replace(",", "").trim().toDoubleOrNull() ?: 0.0
+        val average = holdingAverage.replace(",", "").trim().toDoubleOrNull() ?: 0.0
+        holdingTicker = null
+        change { setHolding(it, ticker.id, quantity, average) }
+    }
+
     fun showMessage(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
     }
@@ -535,6 +563,30 @@ private fun LazyListScope.optionItems(model: SettingsModel) {
             checked = model.settings.nxt_hours,
             onChange = { model.setNxtHours(it) },
         )
+        OptionRow(
+            label = "미국 개별주 프리·애프터마켓",
+            detail = "추가한 미국 주식 타일 아래에 장 전·장 후 가격과 등락",
+            checked = model.settings.show_extended,
+            onChange = { model.setExtended(it) },
+        )
+        OptionRow(
+            label = "코스피·코스닥 투자자별 순매수",
+            detail = "큰 차트 위에 외국인·기관·개인 순매수(억원, 네이버)",
+            checked = model.settings.show_investor,
+            onChange = { model.setInvestor(it) },
+        )
+        OptionRow(
+            label = "공포·탐욕 지수 타일",
+            detail = "CNN Fear & Greed(0~100)를 맨 뒤 타일로",
+            checked = model.settings.show_fear_greed,
+            onChange = { model.setFearGreed(it) },
+        )
+        OptionRow(
+            label = "보유 종목 손익",
+            detail = "추가 종목의 \"보유\"에 수량·평균 단가를 넣으면 타일에 손익(미국 주식은 원화 환산)",
+            checked = model.settings.show_holdings,
+            onChange = { model.setHoldings(it) },
+        )
         HorizontalDivider(color = TILE)
         Spacer(Modifier.height(16.dp))
     }
@@ -587,6 +639,8 @@ private fun LazyListScope.indicatorItems(model: SettingsModel) {
             onToggle = { model.toggle(id, it) },
             onDelete = ticker?.let { { model.confirmDelete = it } }
                 ?: compositesOf(model.settings).firstOrNull { it.id == id }?.let { c -> { model.confirmDeleteComposite = c } },
+            // v1.12 보유 입력(추가 종목만, 보유 손익을 켰을 때)
+            onHolding = if (ticker != null && model.settings.show_holdings) ({ model.openHolding(ticker) }) else null,
         )
         HorizontalDivider(color = TILE)
     }
@@ -596,6 +650,7 @@ private fun LazyListScope.indicatorItems(model: SettingsModel) {
 private fun IndicatorRow(
     name: String, detail: String, shown: Boolean, canUp: Boolean, canDown: Boolean, canToggle: Boolean,
     onUp: () -> Unit, onDown: () -> Unit, onToggle: (Boolean) -> Unit, onDelete: (() -> Unit)?,
+    onHolding: (() -> Unit)? = null,
 ) {
     val compact = PaddingValues(horizontal = 4.dp)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
@@ -605,6 +660,9 @@ private fun IndicatorRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(name, color = TEXT, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, color = SUBTLE, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (onHolding != null) {
+            TextButton(onClick = onHolding, contentPadding = compact) { Text("보유") }
         }
         if (onDelete != null) {
             TextButton(onClick = onDelete, contentPadding = compact) { Text("삭제") }
@@ -868,6 +926,33 @@ private fun ConfirmDialogs(model: SettingsModel) {
             dismissButton = { TextButton(onClick = { model.confirmDelete = null }) { Text("취소") } },
         )
     }
+    model.holdingTicker?.let { ticker ->
+        AlertDialog(
+            onDismissRequest = { model.holdingTicker = null },
+            title = { Text("${ticker.name} 보유") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = model.holdingQuantity,
+                        onValueChange = { model.holdingQuantity = it },
+                        label = { Text("수량") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    OutlinedTextField(
+                        value = model.holdingAverage,
+                        onValueChange = { model.holdingAverage = it },
+                        label = { Text(if (isKoreanSymbol(ticker.symbol)) "평균 단가(원)" else "평균 단가(달러)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                    Text("비우거나 0을 넣으면 보유를 지웁니다", color = SUBTLE, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { model.saveHolding() }) { Text("저장") } },
+            dismissButton = { TextButton(onClick = { model.holdingTicker = null }) { Text("취소") } },
+        )
+    }
     model.confirmDeleteComposite?.let { c ->
         AlertDialog(
             onDismissRequest = { model.confirmDeleteComposite = null },
@@ -895,3 +980,7 @@ private fun ConfirmDialogs(model: SettingsModel) {
         )
     }
 }
+
+/** 입력 칸에 다시 보일 숫자. 정수면 소수점을 뺀다. */
+private fun plainNumber(value: Double): String =
+    if (value == Math.floor(value) && kotlin.math.abs(value) < 1e15) value.toLong().toString() else value.toString()
