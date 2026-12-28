@@ -53,6 +53,14 @@ class LiveQuoteTest {
         assertNull(parseLiveQuote("""{"chart": {"result": null, "error": {"code": "Not Found"}}}"""))
     }
 
+    @Test fun parse_skipsChristmasEmptyBarLikeWeekend() {
+        // 2026-12-28 원/달러 사례: 12/25 성탄절 봉이 비어 있어 등락이 비었다. 이제 12/24 종가와 비교한다(v1.12.1)
+        val at = { day: Int -> java.time.LocalDateTime.of(2026, 12, day, 9, 0).atZone(SEOUL).toEpochSecond() }
+        val live = parseLiveQuote(chart("1336.18", at(28) + 600, listOf(at(24), at(25), at(28)), "[1336.25, null, 1336.18]"))!!
+        assertEquals(1336.25, live.prevClose, 0.0)
+        assertEquals(-0.07, live.change, 0.0)
+    }
+
     @Test fun parse_nullWhenPreviousDayBarIsEmpty() {
         // 11/4 10:37 실제 사례: 전일 봉이 비어 있어 전전일 종가와 비교해 -4.09%가 나왔다
         val day0 = day1 - 86400

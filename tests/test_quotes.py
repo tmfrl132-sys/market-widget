@@ -823,3 +823,19 @@ def test_chart_volumes_align_with_closes_and_default_to_zero():
     assert quotes.chart_volumes(payload) == [100.0, 0.0]
     payload["chart"]["result"][0]["indicators"]["quote"][0].pop("volume")
     assert quotes.chart_volumes(payload) == [0.0, 0.0]
+
+
+def krw_christmas_payload():
+    # 2026-12-28 실제 응답 모양(KRW=X range=5d): 12/25 성탄절 봉이 비어 있다. gmtoffset 0(런던)
+    return {"chart": {"result": [{
+        "meta": {"regularMarketPrice": 1336.18, "regularMarketTime": 1798424301, "gmtoffset": 0},
+        "timestamp": [1798416000 - 86400 * 6, 1798416000 - 86400 * 5, 1798416000 - 86400 * 4, 1798416000 - 86400 * 3, 1798424301],
+        "indicators": {"quote": [{"close": [1331.51, 1336.33, 1336.25, None, 1336.18]}]},
+    }]}}
+
+
+def test_prev_close_skips_christmas_empty_bar():
+    # 12/25 빈 봉은 휴장이라 건너뛰고 12/24 종가와 비교한다(v1.12.1)
+    price, prev_close, _ = quotes.parse_chart(krw_christmas_payload())
+    assert price == 1336.18
+    assert prev_close == 1336.25

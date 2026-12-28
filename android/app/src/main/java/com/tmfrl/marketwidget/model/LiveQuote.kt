@@ -112,6 +112,10 @@ private fun localDate(epochSeconds: Long, offset: Long) =
 
 private val WEEKEND = setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)
 
+/** 세계 시장이 함께 쉬어 Yahoo가 빈 봉을 두는 날(성탄절, 새해 첫날). v1.12.1 */
+private fun isClosedDay(day: java.time.LocalDate): Boolean =
+    day.dayOfWeek in WEEKEND || (day.monthValue == 12 && day.dayOfMonth == 25) || (day.monthValue == 1 && day.dayOfMonth == 1)
+
 private fun round2(value: Double) = round(value * 100) / 100
 
 private fun round1(value: Double) = round(value * 10) / 10
@@ -327,9 +331,10 @@ fun parseLiveQuote(text: String): LiveQuote? {
     val result = json.decodeFromString<ChartResponse>(text).chart.result?.firstOrNull() ?: return null
     val closes = result.indicators.quote.firstOrNull()?.close ?: return null
     val meta = result.meta
-    // 시장 현지 날짜가 토·일인 빈 봉은 거래가 없던 날이라 뺀다(달러인덱스 일요일 봉). 평일 빈 봉은 남겨 아래 규칙을 따른다.
+    // 시장 현지 날짜가 쉬는 날(토·일, 성탄절·새해 첫날)인 빈 봉은 거래가 없던 날이라 뺀다(달러인덱스 일요일 봉, 원/달러 12/25 봉).
+    // 그 밖의 평일 빈 봉은 남겨 아래 규칙을 따른다. 수집기 parse_chart와 같다.
     val rows = result.timestamp.zip(closes).filterNot { (time, close) ->
-        close == null && localDate(time, meta.gmtoffset).dayOfWeek in WEEKEND
+        close == null && isClosedDay(localDate(time, meta.gmtoffset))
     }
     val filled = rows.mapNotNull { it.second }
     if (rows.size < 2 || filled.isEmpty()) return null

@@ -27,8 +27,9 @@ def parse_chart(payload: dict) -> tuple[float, float | None, list[float]]:
     meta = result["meta"]
     offset = meta.get("gmtoffset", 0)
     rows = list(zip(result["timestamp"], result["indicators"]["quote"][0]["close"]))
-    # 시장 현지 날짜가 토·일인 빈 봉(달러인덱스 일요일 봉)은 건너뛴다. 평일 빈 봉은 남겨 등락률을 비운다.
-    rows = [(ts, c) for ts, c in rows if c is not None or _local_date(ts, offset).weekday() < 5]
+    # 시장 현지 날짜가 쉬는 날(토·일, 성탄절·새해 첫날)인 빈 봉(달러인덱스 일요일 봉, 원/달러 12/25 봉)은 건너뛴다.
+    # 그 밖의 평일 빈 봉은 남겨 등락률을 비운다.
+    rows = [(ts, c) for ts, c in rows if c is not None or not _closed_day(_local_date(ts, offset))]
     closes = [c for _, c in rows if c is not None]
     price = meta.get("regularMarketPrice") or closes[-1]
     market_time = meta.get("regularMarketTime")
@@ -98,6 +99,14 @@ def chart_dates(payload: dict) -> list[str]:
     to_date = _bar_date_fn(result["meta"])
     closes = result["indicators"]["quote"][0]["close"]
     return [to_date(ts).isoformat() for ts, c in zip(result["timestamp"], closes) if c is not None]
+
+
+# 세계 시장이 함께 쉬어 Yahoo가 빈 봉을 두는 날(월, 일). 이날 빈 봉은 주말처럼 건너뛴다(v1.12.1)
+GLOBAL_HOLIDAYS = {(12, 25), (1, 1)}
+
+
+def _closed_day(day) -> bool:
+    return day.weekday() >= 5 or (day.month, day.day) in GLOBAL_HOLIDAYS
 
 
 def _local_date(ts: int, offset: int):
